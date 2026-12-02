@@ -1,0 +1,89 @@
+networks:
+  monitoring-net:
+    driver: bridge
+
+volumes:
+  prometheus_data:
+  grafana_data:
+
+services:
+  prometheus:
+    image: prom/prometheus:v3.16.0
+    container_name: prometheus
+    restart: unless-stopped
+    volumes:
+      - prometheus_data:/prometheus
+    ports:
+      - "9090:9090"
+    networks:
+      - monitoring-net
+
+  grafana:
+    image: grafana/grafana:13.2.7
+    container_name: grafana
+    restart: unless-stopped
+    depends_on:
+      - prometheus
+    environment:
+      - GF_SECURITY_ADMIN_USER=admin
+      - GF_SECURITY_ADMIN_PASSWORD=admin
+    volumes:
+      - grafana_data:/var/lib/grafana
+    ports:
+      - "3000:3000"
+    networks:
+      - monitoring-net
+
+  node-01:
+    image: prom/node-exporter:v1.13.1
+    container_name: node-01
+    hostname: node-01
+    restart: unless-stopped
+    command:
+      - "--collector.disable-defaults"
+      - "--collector.cpu"
+      - "--collector.meminfo"
+      - "--collector.netdev"
+    deploy:
+      resources:
+        limits:
+          cpus: "0.25"
+          memory: 64M
+    networks:
+      - monitoring-net
+
+  node-02:
+    image: prom/node-exporter:v1.13.1
+    container_name: node-02
+    hostname: node-02
+    restart: unless-stopped
+    command:
+      - "--collector.disable-defaults"
+      - "--collector.cpu"
+      - "--collector.meminfo"
+      - "--collector.netdev"
+    deploy:
+      resources:
+        limits:
+          cpus: "0.50"
+          memory: 128M
+    networks:
+      - monitoring-net
+
+  node-03:
+    image: prom/node-exporter:v1.13.1
+    container_name: node-03
+    hostname: node-03
+    restart: unless-stopped
+    command:
+      - "--collector.disable-defaults"
+      - "--collector.cpu"
+      - "--collector.meminfo"
+      - "--collector.netdev"
+    deploy:
+      resources:
+        limits:
+          cpus: "0.60"
+          memory: 256M
+    networks:
+      - monitoring-net
