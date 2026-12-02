@@ -40,6 +40,7 @@ services:
     hostname: node-01
     restart: unless-stopped
     command:
+      - "--web.listen-address=:9101"
       - "--collector.disable-defaults"
       - "--collector.cpu"
       - "--collector.meminfo"
@@ -58,6 +59,7 @@ services:
     hostname: node-02
     restart: unless-stopped
     command:
+      - "--web.listen-address=:9102"
       - "--collector.disable-defaults"
       - "--collector.cpu"
       - "--collector.meminfo"
@@ -76,6 +78,7 @@ services:
     hostname: node-03
     restart: unless-stopped
     command:
+      - "--web.listen-address=:9103"
       - "--collector.disable-defaults"
       - "--collector.cpu"
       - "--collector.meminfo"
