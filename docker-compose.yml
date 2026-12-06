@@ -1,89 +1,90 @@
-networks:
-  rpc-monitor-net:
-    driver: bridge
+name: resource-monitor
 
 services:
   main-monitor:
-    image: python:3.12-slim
-    container_name: main-monitor
-    working_dir: /app
-    volumes:
-      - .:/app
+    build: .
+    image: resource-monitor:local
+    command: ["python", "-m", "server.monitor_server"]
+    environment:
+      DASHBOARD_HOST: 0.0.0.0
+      DASHBOARD_PORT: "9000"
+      MONITOR_TARGETS: node-01=node-01:9101,node-02=node-02:9102,node-03=node-03:9103
+      POLL_INTERVAL_SECONDS: "2"
+      RPC_TIMEOUT_SECONDS: "1"
+      HISTORY_SIZE: "120"
+    depends_on:
+      node-01:
+        condition: service_healthy
+      node-02:
+        condition: service_healthy
+      node-03:
+        condition: service_healthy
     ports:
       - "9000:9000"
-    depends_on:
-      - node-01
-      - node-02
-      - node-03
-    command: >
-      sh -c "pip install --no-cache-dir grpcio grpcio-tools flask &&
-             python -m grpc_tools.protoc -I./proto --python_out=./server --grpc_python_out=./server ./proto/monitor.proto &&
-             python -u server/monitor_server.py"
     networks:
       - rpc-monitor-net
+    restart: unless-stopped
 
   node-01:
-    image: python:3.12-slim
-    container_name: node-01
-    hostname: node-01
-    working_dir: /app
-    volumes:
-      - .:/app
+    build: .
+    image: resource-monitor:local
+    command: ["python", "-m", "exporter.exporter"]
     environment:
-      - NODE_NAME=node-01
-      - RPC_PORT=9101
-    deploy:
-      resources:
-        limits:
-          cpus: "0.25"
-          memory: 192M
-    command: >
-      sh -c "pip install --no-cache-dir grpcio grpcio-tools psutil &&
-             python -m grpc_tools.protoc -I./proto --python_out=./exporter --grpc_python_out=./exporter ./proto/monitor.proto &&
-             python -u exporter/exporter.py"
+      NODE_NAME: node-01
+      RPC_HOST: 0.0.0.0
+      RPC_PORT: "9101"
+    cpus: 0.25
+    mem_limit: 192m
     networks:
       - rpc-monitor-net
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os,socket; s=socket.create_connection(('127.0.0.1', int(os.environ['RPC_PORT'])), timeout=1); s.close()"]
+      interval: 5s
+      timeout: 2s
+      retries: 5
+      start_period: 3s
+    restart: unless-stopped
 
   node-02:
-    image: python:3.12-slim
-    container_name: node-02
-    hostname: node-02
-    working_dir: /app
-    volumes:
-      - .:/app
+    build: .
+    image: resource-monitor:local
+    command: ["python", "-m", "exporter.exporter"]
     environment:
-      - NODE_NAME=node-02
-      - RPC_PORT=9102
-    deploy:
-      resources:
-        limits:
-          cpus: "0.50"
-          memory: 256M
-    command: >
-      sh -c "pip install --no-cache-dir grpcio grpcio-tools psutil &&
-             python -m grpc_tools.protoc -I./proto --python_out=./exporter --grpc_python_out=./exporter ./proto/monitor.proto &&
-             python -u exporter/exporter.py"
+      NODE_NAME: node-02
+      RPC_HOST: 0.0.0.0
+      RPC_PORT: "9102"
+    cpus: 0.50
+    mem_limit: 256m
     networks:
       - rpc-monitor-net
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os,socket; s=socket.create_connection(('127.0.0.1', int(os.environ['RPC_PORT'])), timeout=1); s.close()"]
+      interval: 5s
+      timeout: 2s
+      retries: 5
+      start_period: 3s
+    restart: unless-stopped
 
   node-03:
-    image: python:3.12-slim
-    container_name: node-03
-    hostname: node-03
-    working_dir: /app
-    volumes:
-      - .:/app
+    build: .
+    image: resource-monitor:local
+    command: ["python", "-m", "exporter.exporter"]
     environment:
-      - NODE_NAME=node-03
-      - RPC_PORT=9103
-    deploy:
-      resources:
-        limits:
-          cpus: "0.60"
-          memory: 384M
-    command: >
-      sh -c "pip install --no-cache-dir grpcio grpcio-tools psutil &&
-             python -m grpc_tools.protoc -I./proto --python_out=./exporter --grpc_python_out=./exporter ./proto/monitor.proto &&
-             python -u exporter/exporter.py"
+      NODE_NAME: node-03
+      RPC_HOST: 0.0.0.0
+      RPC_PORT: "9103"
+    cpus: 0.60
+    mem_limit: 384m
     networks:
       - rpc-monitor-net
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os,socket; s=socket.create_connection(('127.0.0.1', int(os.environ['RPC_PORT'])), timeout=1); s.close()"]
+      interval: 5s
+      timeout: 2s
+      retries: 5
+      start_period: 3s
+    restart: unless-stopped
+
+networks:
+  rpc-monitor-net:
+    driver: bridge
