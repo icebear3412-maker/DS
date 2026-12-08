@@ -20,7 +20,7 @@ Invoke-RestMethod http://127.0.0.1:9000/api/metrics | ConvertTo-Json -Depth 4
 
 
 3. Stress CPU on a Node 
-/node-01 (0.25 CPU limit)
+- /node-01 (0.25 CPU limit)
 docker exec node-01 python -c "import time; end=time.time()+15; all(time.time()<end for _ in iter(int, 1))"
 
 
