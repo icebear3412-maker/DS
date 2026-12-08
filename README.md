@@ -27,6 +27,16 @@ docker compose down
 
 The three exporters listen on ports 9101, 9102, and 9103 inside the Compose network. They do not need host port mappings for monitor-to-node RPC traffic.
 
+## Demonstrate live resource changes
+
+With the Compose stack running, leave the dashboard open and run this in another terminal:
+
+```powershell
+docker compose exec node-01 python scripts/resource_load.py --duration 30 --memory-mb 64
+```
+
+For about 30 seconds, `node-01` will use CPU and hold an additional 64 MiB of memory; the dashboard should show its CPU and memory values rise. This helper runs only in the selected node; background CPU readings on other nodes may still fluctuate. The helper is capped at 120 seconds and 96 MiB, within `node-01`'s 192 MiB container limit. Stop it with Ctrl+C, or let it finish automatically.
+
 ## Run locally for development
 
 Requires Python 3.12. In PowerShell:
