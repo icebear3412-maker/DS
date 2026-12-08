@@ -1,80 +1,59 @@
-# Distributed Resource Monitor
-
-A small gRPC-based resource monitoring system for one monitor and three data nodes. Each node runs an exporter that returns a point-in-time sample when the monitor requests it. The monitor polls nodes concurrently and serves a dashboard and JSON API.
-
-## Architecture
-
-- `proto/monitor.proto` defines the request and response contract. Python gRPC stubs are generated from it when the Docker image is built.
-- `exporter/` samples CPU, memory, and network rates, then exposes `NodeExporter.GetMetrics` over gRPC.
-- `server/` polls configured exporters with deadlines, validates replies, retains a bounded in-memory history, and serves the dashboard.
-- `docker-compose.yml` starts one monitor and three resource-limited node containers on a private bridge network. Only the dashboard is published to the host.
-
-The monitor is the RPC client and each node exporter is an RPC server. The node containers are independent monitored data nodes; their reported values describe the resources visible to each container.
-
-## Run with Docker Compose
-
-Install Docker Desktop with the Compose plugin, then run from this directory:
-
-```powershell
+1. Build & Start / Stop
+- Build and start all 4 containers 
 docker compose up --build
-```
 
-Open [http://localhost:9000](http://localhost:9000). The JSON snapshot is available at `/api/nodes`; `/healthz` reports whether the web process is responding. Stop the foreground stack with Ctrl+C, then remove its containers and network with:
+- Check container status & healthchecks
+docker compose ps
 
-```powershell
+- Stop and remove containers + network
 docker compose down
-```
 
-The three exporters listen on ports 9101, 9102, and 9103 inside the Compose network. They do not need host port mappings for monitor-to-node RPC traffic.
 
-## Run locally for development
+2. Check Dashboard, API & Healthcheck
+- Open dashboard in browser: http://127.0.0.1:9000
 
-Requires Python 3.12. In PowerShell:
+- Check /healthz
+Invoke-RestMethod http://127.0.0.1:9000/healthz
 
-```powershell
-py -3.12 -m venv .venv
-.\.venv\Scripts\Activate.ps1
-python -m pip install -r requirements-dev.txt
-python -m grpc_tools.protoc -I. --python_out=. --grpc_python_out=. proto/monitor.proto
-```
+- Check /api/metrics JSON
+Invoke-RestMethod http://127.0.0.1:9000/api/metrics | ConvertTo-Json -Depth 4
 
-Start each exporter in a separate terminal:
 
-```powershell
-$env:NODE_NAME = "node-01"; $env:RPC_PORT = "9101"; python -m exporter.exporter
-$env:NODE_NAME = "node-02"; $env:RPC_PORT = "9102"; python -m exporter.exporter
-$env:NODE_NAME = "node-03"; $env:RPC_PORT = "9103"; python -m exporter.exporter
-```
+3. Stress CPU on a Node 
+/node-01 (0.25 CPU limit)
+docker exec node-01 python -c "import time; end=time.time()+15; all(time.time()<end for _ in iter(int, 1))"
 
-Start the dashboard in another terminal:
 
-```powershell
-$env:MONITOR_TARGETS = "node-01=127.0.0.1:9101,node-02=127.0.0.1:9102,node-03=127.0.0.1:9103"
-python -m server.monitor_server
-```
+4. Stress Memory on a Node 
+/node-01 (~80 MiB of 192M)
+docker exec node-01 python -c "import time; b=bytearray(80*1024*1024); b[::4096]=b'x'*len(b[::4096]); time.sleep(15)"
 
-Run the automated checks with `python -m pytest -q`.
+/node-02 (~120 MiB of 256M)
+docker exec node-02 python -c "import time; b=bytearray(120*1024*1024); b[::4096]=b'x'*len(b[::4096]); time.sleep(15)"
 
-## Metrics and configuration
+/node-03 (~180 MiB of 384M)
+docker exec node-03 python -c "import time; b=bytearray(180*1024*1024); b[::4096]=b'x'*len(b[::4096]); time.sleep(15)"
 
-- CPU is a percentage of the container's CPU quota when cgroup quota data is available; otherwise the exporter reports host CPU utilization.
-- Memory used and total are MiB. The proto field names retain the original `_mb` suffix.
-- Network receive and transmit rates are decimal Kbit/s, calculated from byte-counter deltas. The first sample establishes the baseline and reports zero rates.
-- The dashboard refreshes on a short interval and keeps up to 120 successful samples per node in memory by default. History is not persisted after restart.
-- An unreachable node is marked offline; its last successful sample remains visible with an error and timestamp.
 
-Environment variables:
+5. Generate Network Traffic ('eth0' Rx/Tx, 10 seconds)
+/node-01
+docker exec node-01 python -c "import time, urllib.request; end=time.time()+10; all(urllib.request.urlopen('http://main-monitor:9000/api/metrics').read() and time.time()<end for _ in iter(int, 1))"
 
-| Variable | Default | Purpose |
-| --- | --- | --- |
-| `MONITOR_TARGETS` | Three Compose service targets | Comma-separated `NAME=HOST:PORT` gRPC endpoints |
-| `RPC_TIMEOUT_SECONDS` | `1.0` | Deadline for each node RPC |
-| `POLL_INTERVAL_SECONDS` | `2.0` | Delay between polling cycles |
-| `HISTORY_SIZE` | `120` | Maximum retained samples per node |
-| `DASHBOARD_HOST` / `DASHBOARD_PORT` | `0.0.0.0` / `9000` | Web server bind address and port |
-| `NODE_NAME` | `node` | Exporter identity |
-| `RPC_HOST` / `RPC_PORT` | `0.0.0.0` / `9101` | Exporter gRPC bind address and port |
+/node-02 
+docker exec node-02 python -c "import time, urllib.request; end=time.time()+10; all(urllib.request.urlopen('http://main-monitor:9000/api/metrics').read() and time.time()<end for _ in iter(int, 1))"
 
-## Course concepts applied
+/node-03 
+docker exec node-03 python -c "import time, urllib.request; end=time.time()+10; all(urllib.request.urlopen('http://main-monitor:9000/api/metrics').read() and time.time()<end for _ in iter(int, 1))"
 
-The RPC interface and generated stubs follow the request/response model from the communication practical. Explicit deadlines and offline status account for delays and node failures. Container isolation and CPU/memory limits make the three monitored nodes distinct. The TCP practical's byte-counter and binary-safe measurement ideas inform network-rate handling, while MPI, MapReduce, and distributed-file-system materials describe separate batch or storage patterns that are not needed in a live metrics polling path.
+
+6. Test Node Failure & Recovery
+- Simulate node-02 going offline (dashboard shows OFFLINE / UNAVAILABLE)
+docker stop node-02
+
+- Bring node-02 back online (dashboard returns to ONLINE within ~2s)
+docker start node-02
+
+
+7. Test gRPC Directly from 'main-monitor'
+
+docker exec main-monitor python -c "import grpc; from monitor import monitor_pb2, monitor_pb2_grpc; ch=grpc.insecure_channel('node-01:9101'); stub=monitor_pb2_grpc.NodeExporterStub(ch); print(stub.GetMetrics(monitor_pb2.MetricsRequest(requester='cli-test'), timeout=2))"
