@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Distributed Node Resource Monitor</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <h1>Distributed Linux Node Monitor (gRPC)</h1>
+  <div class="subtitle">Polling node-01, node-02, and node-03 via Protocol Buffers every 2 seconds</div>
+  <div class="grid" id="cards"></div>
+
+  <script>
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function buildSeries(points, key, color, maxVal) {
+      const scale = maxVal > 0 ? maxVal : 1;
+      if (points.length === 1) {
+        const val = Math.min(Math.max(Number(points[0][key]) || 0, 0), scale);
+        const y = 60 - (val / scale) * 56;
+        return `<circle cx="3" cy="${y.toFixed(1)}" r="3" fill="${color}" />`;
+      }
+      const coords = points.map((pt, idx) => {
+        const x = 3 + idx * (314 / Math.max(1, points.length - 1));
+        const val = Math.min(Math.max(Number(pt[key]) || 0, 0), scale);
+        const y = 60 - (val / scale) * 56;
+        return `${x.toFixed(1)},${y.toFixed(1)}`;
+      }).join(' ');
+      return `<polyline points="${coords}" fill="none" stroke="${color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />`;
+    }
+
+    function renderHistoryChart(points, title, series, maxVal, emptyText) {
+      if (!points || !points.length) {
+        return `
+          <div class="chart-wrap">
+            <div class="chart-title">${title}</div>
+            <div class="chart-empty">${emptyText}</div>
+          </div>
+        `;
+      }
+      const firstTs = points[0].timestamp || '';
+      const lastTs = points[points.length - 1].timestamp || '';
+      const timeRange = firstTs && lastTs
+        ? (firstTs === lastTs ? escapeHtml(lastTs) : `${escapeHtml(firstTs)} → ${escapeHtml(lastTs)}`)
+        : '';
+      return `
+        <div class="chart-wrap">
+          <div class="chart-title">${title}</div>
+          <svg class="chart" viewBox="0 0 320 64" preserveAspectRatio="none" role="img" aria-label="${escapeHtml(title)}">
+            ${series.map(s => buildSeries(points, s.key, s.color, maxVal)).join('')}
+          </svg>
+          <div class="legend">
+            <div class="legend-items">
+              ${series.map(s => `<span><i style="background:${s.color}"></i>${s.label}</span>`).join('')}
+            </div>
+            ${timeRange ? `<span class="chart-time">${timeRange}</span>` : ''}
+          </div>
+        </div>
+      `;
+    }
+
+    function renderCharts(points) {
+      const count = points ? points.length : 0;
+      const cpuMem = renderHistoryChart(
+        points,
+        `CPU &amp; Memory (${count} samples)`,
+        [
+          { key: 'cpu_percent', label: 'CPU', color: '#38bdf8' },
+          { key: 'memory_percent', label: 'Memory', color: '#a78bfa' },
+        ],
+        100,
+        'Waiting for first sample...'
+      );
+      const netPeak = (points || []).reduce(
+        (m, pt) => Math.max(m, Number(pt.net_rx_kbps) || 0, Number(pt.net_tx_kbps) || 0),
+        0
+      );
+      const netScale = Math.max(netPeak, 1);
+      const net = renderHistoryChart(
+        points,
+        `Network Speed (peak ${netPeak.toFixed(1)} Kbit/s)`,
+        [
+          { key: 'net_rx_kbps', label: 'Rx', color: '#34d399' },
+          { key: 'net_tx_kbps', label: 'Tx', color: '#fbbf24' },
+        ],
+        netScale,
+        'Waiting for first sample...'
+      );
+      return cpuMem + net;
+    }
+
+    async function refreshMetrics() {
+      try {
+        const res = await fetch('/api/metrics', { cache: 'no-store' });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const data = await res.json();
+        const container = document.getElementById('cards');
+        container.innerHTML = Object.values(data).map(node => `
+          <div class="card">
+            <div class="header">
+              <span class="node-title">${escapeHtml(node.node_name)}</span>
+              <span class="badge ${escapeHtml(node.status)}">${escapeHtml(node.status)}</span>
+            </div>
+            <div class="metric">
+              <div class="metric-label">
+                <span>CPU Usage</span>
+                <span>${node.cpu_percent.toFixed(1)}%</span>
+              </div>
+              <div class="bar-bg">
+                <div class="bar-fill" style="width: ${Math.min(Math.max(node.cpu_percent, 0), 100)}%"></div>
+              </div>
+            </div>
+            <div class="metric">
+              <div class="metric-label">
+                <span>Memory (${node.memory_used_mb.toFixed(1)} / ${node.memory_total_mb.toFixed(0)} MiB)</span>
+                <span>${node.memory_percent.toFixed(1)}%</span>
+              </div>
+              <div class="bar-bg">
+                <div class="bar-fill mem" style="width: ${Math.min(Math.max(node.memory_percent, 0), 100)}%"></div>
+              </div>
+            </div>
+            <div class="net-row">
+              <span>↓ Rx: <strong>${node.net_rx_kbps.toFixed(2)} Kbit/s</strong></span>
+              <span>↑ Tx: <strong>${node.net_tx_kbps.toFixed(2)} Kbit/s</strong></span>
+            </div>
+            ${renderCharts(node.history || [])}
+            <div class="footer">
+              <span>Last poll: ${escapeHtml(node.last_updated)}</span>
+              <span>${node.error ? 'Error: ' + escapeHtml(node.error) : 'gRPC OK'}</span>
+            </div>
+          </div>
+        `).join('');
+      } catch (err) {
+        console.error('Failed to fetch metrics:', err);
+      }
+    }
+
+    refreshMetrics();
+    setInterval(refreshMetrics, 2000);
+  </script>
+</body>
+</html>

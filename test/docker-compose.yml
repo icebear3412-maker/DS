@@ -1,0 +1,90 @@
+networks:
+  rpc-monitor-net:
+    driver: bridge
+
+services:
+  main-monitor:
+    build: .
+    image: test-resource-monitor:local
+    container_name: main-monitor
+    ports:
+      - "9000:9000"
+    depends_on:
+      node-01:
+        condition: service_healthy
+      node-02:
+        condition: service_healthy
+      node-03:
+        condition: service_healthy
+    command: ["python", "-u", "monitor/monitor_server.py"]
+    networks:
+      - rpc-monitor-net
+
+  node-01:
+    build: .
+    image: test-resource-monitor:local
+    container_name: node-01
+    hostname: node-01
+    environment:
+      - NODE_NAME=node-01
+      - RPC_PORT=9101
+    deploy:
+      resources:
+        limits:
+          cpus: "0.25"
+          memory: 192M
+    command: ["python", "-u", "exporter/exporter.py"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os,socket; s=socket.create_connection(('127.0.0.1', int(os.environ['RPC_PORT'])), timeout=1); s.close()"]
+      interval: 5s
+      timeout: 2s
+      retries: 5
+      start_period: 3s
+    networks:
+      - rpc-monitor-net
+
+  node-02:
+    build: .
+    image: test-resource-monitor:local
+    container_name: node-02
+    hostname: node-02
+    environment:
+      - NODE_NAME=node-02
+      - RPC_PORT=9102
+    deploy:
+      resources:
+        limits:
+          cpus: "0.50"
+          memory: 256M
+    command: ["python", "-u", "exporter/exporter.py"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os,socket; s=socket.create_connection(('127.0.0.1', int(os.environ['RPC_PORT'])), timeout=1); s.close()"]
+      interval: 5s
+      timeout: 2s
+      retries: 5
+      start_period: 3s
+    networks:
+      - rpc-monitor-net
+
+  node-03:
+    build: .
+    image: test-resource-monitor:local
+    container_name: node-03
+    hostname: node-03
+    environment:
+      - NODE_NAME=node-03
+      - RPC_PORT=9103
+    deploy:
+      resources:
+        limits:
+          cpus: "0.60"
+          memory: 384M
+    command: ["python", "-u", "exporter/exporter.py"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os,socket; s=socket.create_connection(('127.0.0.1', int(os.environ['RPC_PORT'])), timeout=1); s.close()"]
+      interval: 5s
+      timeout: 2s
+      retries: 5
+      start_period: 3s
+    networks:
+      - rpc-monitor-net
