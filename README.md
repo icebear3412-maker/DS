@@ -24,25 +24,26 @@ Invoke-RestMethod http://127.0.0.1:9000/api/metrics | ConvertTo-Json -Depth 4
 docker exec node-01 python -c "import time; end=time.time()+15; all(time.time()<end for _ in iter(int, 1))"
 
 
-4. Stress Memory on a Node 
-/node-01 (~80 MiB of 192M)
+4. Stress Memory on a Node
+
+- /node-01 (~80 MiB of 192M)
 docker exec node-01 python -c "import time; b=bytearray(80*1024*1024); b[::4096]=b'x'*len(b[::4096]); time.sleep(15)"
 
-/node-02 (~120 MiB of 256M)
+- /node-02 (~120 MiB of 256M)
 docker exec node-02 python -c "import time; b=bytearray(120*1024*1024); b[::4096]=b'x'*len(b[::4096]); time.sleep(15)"
 
-/node-03 (~180 MiB of 384M)
+- /node-03 (~180 MiB of 384M)
 docker exec node-03 python -c "import time; b=bytearray(180*1024*1024); b[::4096]=b'x'*len(b[::4096]); time.sleep(15)"
 
 
 5. Generate Network Traffic ('eth0' Rx/Tx, 10 seconds)
-/node-01
+- /node-01
 docker exec node-01 python -c "import time, urllib.request; end=time.time()+10; all(urllib.request.urlopen('http://main-monitor:9000/api/metrics').read() and time.time()<end for _ in iter(int, 1))"
 
-/node-02 
+- /node-02 
 docker exec node-02 python -c "import time, urllib.request; end=time.time()+10; all(urllib.request.urlopen('http://main-monitor:9000/api/metrics').read() and time.time()<end for _ in iter(int, 1))"
 
-/node-03 
+- /node-03 
 docker exec node-03 python -c "import time, urllib.request; end=time.time()+10; all(urllib.request.urlopen('http://main-monitor:9000/api/metrics').read() and time.time()<end for _ in iter(int, 1))"
 
 
